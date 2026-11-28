@@ -347,7 +347,7 @@ input[type=range].op{width:100%;accent-color:var(--cy)}
   <div class="setrow"><span>PRECIP</span><div class="seg" data-u="r"><button data-v="mm">mm / cm</button><button data-v="in">in</button></div></div>
   <div class="setrow"><span>CLOCK</span><div class="seg" data-u="h"><button data-v="12">12h</button><button data-v="24">24h</button></div></div>
   <h3>DATA SOURCES</h3>
-  <div class="sub" style="line-height:1.6">Forecasts: Open-Meteo (GEM/HRDPS, GFS, ECMWF blend). Radar, lightning, satellite &amp; alerts: Environment and Climate Change Canada MSC GeoMet. Global radar: RainViewer. US alerts: NWS. Map: © OpenStreetMap, © CARTO, Esri.</div>
+  <div class="sub" style="line-height:1.6">Forecasts: Open-Meteo (GEM/HRDPS, GFS, ECMWF blend). Radar, lightning, satellite &amp; alerts: Environment and Climate Change Canada MSC GeoMet. Global radar: RainViewer. US alerts: NWS. Map: Esri, © OpenStreetMap contributors.</div>
 </div>
 
 <div class="sheet" id="laySheet">
@@ -795,14 +795,17 @@ const M={
   },
   setBase(){
     const map=this.map;if(this.base)map.removeLayer(this.base);if(this.labels)map.removeLayer(this.labels);
-    const sub='abcd',attr='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>';
+    // Esri basemaps — free, no API key (CARTO now requires one)
+    const E='https://server.arcgisonline.com/ArcGIS/rest/services/',T='/MapServer/tile/{z}/{y}/{x}';
+    const attr='Tiles &copy; Esri — Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
+    const o={attribution:attr,maxNativeZoom:16,maxZoom:18};
     if(this.cfg.base==='sat'){
-      this.base=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'Esri, Maxar, Earthstar',maxZoom:18});
-      this.labels=L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png',{subdomains:sub,pane:'labelPane',attribution:attr});
+      this.base=L.tileLayer(E+'World_Imagery'+T,{attribution:'Esri, Maxar, Earthstar Geographics',maxNativeZoom:18,maxZoom:18});
+      this.labels=L.tileLayer(E+'Reference/World_Boundaries_and_Places'+T,Object.assign({pane:'labelPane'},o));
     }else{
-      const st=this.cfg.base==='light'?'light':'dark';
-      this.base=L.tileLayer(`https://{s}.basemaps.cartocdn.com/${st}_nolabels/{z}/{x}/{y}{r}.png`,{subdomains:sub,attribution:attr,maxZoom:18});
-      this.labels=L.tileLayer(`https://{s}.basemaps.cartocdn.com/${st}_only_labels/{z}/{x}/{y}{r}.png`,{subdomains:sub,pane:'labelPane',maxZoom:18});
+      const st=this.cfg.base==='light'?'Light':'Dark';
+      this.base=L.tileLayer(E+`Canvas/World_${st}_Gray_Base`+T,o);
+      this.labels=L.tileLayer(E+`Canvas/World_${st}_Gray_Reference`+T,Object.assign({pane:'labelPane'},o));
     }
     this.base.addTo(map);this.labels.addTo(map);
   },

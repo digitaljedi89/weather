@@ -808,7 +808,7 @@ const M={
     this.setupCanvas();
     map.on('click',e=>this.pointQuery(e.latlng));
     map.on('moveend',()=>{this.onMove()});
-    map.on('zoomstart movestart',()=>{this.hideCanvas()});
+    map.on('zoomstart movestart',()=>{this.hideCanvas();if(this.playing)this.stop();cancelAnimationFrame(this.raf);this.raf=null});
     this.applyOverlays();
     this.loadRadar();
     setInterval(()=>{if(S.view==='radar'&&!this.playing)this.loadRadar(true)},5*60000);
@@ -829,6 +829,7 @@ const M={
     }
     this.base.addTo(map);this.labels.addTo(map);
   },
+  FRAME:{pane:'wxPane',opacity:0,updateWhenZooming:false,updateWhenIdle:true,keepBuffer:1},
   wms(layer,o={}){return L.tileLayer.wms(GEOMET,Object.assign({layers:layer,format:'image/png',transparent:true,version:'1.3.0',tileSize:512,attribution:'ECCC MSC GeoMet'},o))},
 
   async capsTimes(layer){
@@ -848,6 +849,8 @@ const M={
   iso:t=>new Date(t).toISOString().replace('.000',''),
 
   clearFrames(){this.frames.forEach(f=>this.map.removeLayer(f.layer));this.frames=[]},
+  // memory guard: only the visible frame stays attached unless the loop is playing
+  trim(){this.frames.forEach((f,j)=>{if(j!==this.i&&this.map.hasLayer(f.layer))this.map.removeLayer(f.layer)})},
   async loadRadar(silent){
     if(!silent)$('#mapLoading').style.display='block';
     this.stop();
@@ -855,19 +858,19 @@ const M={
     try{
       if(this.cfg.source==='rv'){
         const j=await getJSON('https://api.rainviewer.com/public/weather-maps.json');
-        frames=(j.radar.past||[]).map(f=>({t:f.time*1000,fut:false,layer:L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,{pane:'wxPane',opacity:0,maxNativeZoom:7,maxZoom:18,attribution:'RainViewer'})}));
-        (j.radar.nowcast||[]).forEach(f=>frames.push({t:f.time*1000,fut:true,layer:L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,{pane:'wxPane',opacity:0,maxNativeZoom:7,maxZoom:18})}));
+        frames=(j.radar.past||[]).slice(-10).map(f=>({t:f.time*1000,fut:false,layer:L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,Object.assign({maxNativeZoom:7,maxZoom:18,attribution:'RainViewer'},this.FRAME))}));
+        (j.radar.nowcast||[]).forEach(f=>frames.push({t:f.time*1000,fut:true,layer:L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,Object.assign({maxNativeZoom:7,maxZoom:18},this.FRAME))}));
         $('#tlSrc').innerHTML='RAINVIEWER<br>GLOBAL · 10 MIN';
       }else{
         const P=this.PRODUCTS[this.cfg.product];
         const {times}=await this.capsTimes(P.layer);
         const last=times[times.length-1];
         const past=[];for(let k=times.length-1;k>=0&&last-times[k]<=120*60000;k-=2)past.unshift(times[k]);
-        frames=past.map(t=>({t,fut:false,layer:this.wms(P.layer,{pane:'wxPane',opacity:0,TIME:this.iso(t)})}));
+        frames=past.map(t=>({t,fut:false,layer:this.wms(P.layer,Object.assign({TIME:this.iso(t)},this.FRAME))}));
         if(this.cfg.nowcast){
           try{const fc=await this.capsTimes(P.fc);
             let fut=fc.times.filter(t=>t>last&&t-last<=60*60000);if(fut.length>6)fut=fut.filter((_,k)=>k%2===1||k===fut.length-1);
-            fut.forEach(t=>frames.push({t,fut:true,layer:this.wms(P.fc,{pane:'wxPane',opacity:0,TIME:this.iso(t)})}));
+            fut.slice(0,5).forEach(t=>frames.push({t,fut:true,layer:this.wms(P.fc,Object.assign({TIME:this.iso(t)},this.FRAME))}));
           }catch(e){}
         }
         $('#tlSrc').innerHTML='ECCC GEOMET<br>'+P.name.toUpperCase()+' · 1 KM';
@@ -880,19 +883,20 @@ const M={
     const keepLatest=!this.frames.length||this.i>=this.frames.length-1||this.frames[this.i]&&!this.frames[this.i].fut;
     this.clearFrames();
     if(!frames.length){$('#mapLoading').style.display='none';toast('No radar frames available');return}
-    this.frames=frames;frames.forEach(f=>f.layer.addTo(this.map));
+    this.frames=frames;
     const lp=frames.map(f=>f.fut).lastIndexOf(false);
     this.i=keepLatest?Math.max(0,lp):Math.min(this.i,frames.length-1);
     $('#scrub').max=frames.length-1;
     $('#trk').innerHTML=frames.map(f=>`<i class="${f.fut?'fut':''}"></i>`).join('');
     this.show(this.i);
-    let pending=frames.length;const done=()=>{if(--pending<=0)$('#mapLoading').style.display='none'};
-    frames.forEach(f=>f.layer.once('load',done));setTimeout(()=>$('#mapLoading').style.display='none',8000);
+    frames[this.i].layer.once('load',()=>$('#mapLoading').style.display='none');setTimeout(()=>$('#mapLoading').style.display='none',8000);
     this.legend();
     if(this.cfg.lightning||this.cfg.clouds||this.cfg.alerts)this.applyOverlays(true);
   },
   show(i){
-    this.i=i;this.frames.forEach((f,j)=>f.layer.setOpacity(j===i?this.cfg.opacity:0));
+    this.i=i;const cur=this.frames[i];if(cur&&!this.map.hasLayer(cur.layer))cur.layer.addTo(this.map);
+    this.frames.forEach((f,j)=>f.layer.setOpacity(j===i?this.cfg.opacity:0));
+    if(!this.playing)this.trim();
     const f=this.frames[i];if(!f)return;
     $('#scrub').value=i;
     $$('#trk i').forEach((el,j)=>el.classList.toggle('on',j===i));
@@ -901,9 +905,9 @@ const M={
     const r=$('#tlRel');r.classList.toggle('fut',f.fut);
     r.textContent=f.fut?`FORECAST +${Math.max(0,rel)} MIN`:rel>-8?'LATEST':`${-rel} MIN AGO`;
   },
-  play(){if(this.playing)return this.stop();this.playing=true;$('#playIco').innerHTML='<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>';
+  play(){if(this.playing)return this.stop();this.playing=true;this.frames.forEach(f=>{if(!this.map.hasLayer(f.layer))f.layer.addTo(this.map)});$('#playIco').innerHTML='<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>';
     const tick=()=>{if(!this.playing)return;const n=(this.i+1)%this.frames.length;this.show(n);this.timer=setTimeout(tick,n===this.frames.length-1?1600:this.frames[n].fut?700:520)};tick()},
-  stop(){this.playing=false;clearTimeout(this.timer);const p=$('#playIco');if(p)p.innerHTML='<path d="M7 4v16l13-8z"/>'},
+  stop(){const was=this.playing;this.playing=false;clearTimeout(this.timer);if(was&&this.map)this.trim();const p=$('#playIco');if(p)p.innerHTML='<path d="M7 4v16l13-8z"/>'},
 
   applyOverlays(refresh){
     const map=this.map,o=this.ov,c=this.cfg;
@@ -954,7 +958,7 @@ const M={
     this.sizeCanvas();
   },
   sizeCanvas(){
-    const s=this.map.getSize(),dpr=Math.min(2,window.devicePixelRatio||1);this.dpr=dpr;
+    const s=this.map.getSize(),dpr=matchMedia('(pointer:coarse)').matches?1:Math.min(2,window.devicePixelRatio||1);this.dpr=dpr;
     [this.tc,this.wc].forEach(c=>{c.width=s.x*dpr;c.height=s.y*dpr;c.style.width=s.x+'px';c.style.height=s.y+'px';L.DomUtil.setPosition(c,this.map.containerPointToLayerPoint([0,0]))});
   },
   hideCanvas(){if(this.tc){this.tc.style.opacity=0;this.wc.style.opacity=0}},
@@ -964,7 +968,7 @@ const M={
   },
   async ensureGrid(){
     const b=this.map.getBounds(),z=this.map.getZoom();
-    if(this.grid&&this.grid.b.contains(b)&&Math.abs(this.grid.z-z)<1.5){this.buildField();this.drawTemp();return}
+    if(this.grid&&this.grid.b.contains(b)&&Math.abs(this.grid.z-z)<1.5){this.buildField();this.drawTemp();if(this.cfg.wind)this.startParticles();return}
     clearTimeout(this._gt);this._gt=setTimeout(()=>this.fetchGrid(),350);
   },
   async fetchGrid(){
@@ -973,7 +977,7 @@ const M={
     let n=clamp(b.getNorth(),-85,85),so=clamp(b.getSouth(),-85,85),w=b.getWest(),e=b.getEast();
     const lats=[],lons=[];
     for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){lats.push((n-(n-so)*r/(rows-1)).toFixed(3));let ln=w+(e-w)*c/(cols-1);ln=((ln+180)%360+360)%360-180;lons.push(ln.toFixed(3))}
-    const key=lats.join()+lons.join();if(key===this.gridKey)return;this.gridKey=key;
+    const key=lats.join()+lons.join();if(key===this.gridKey){if(this.grid){this.buildField();this.drawTemp();if(this.cfg.wind)this.startParticles()}return}this.gridKey=key;
     try{
       $('#mapLoading').style.display='block';
       let j=await getJSON(OM+'?'+qs({latitude:lats.join(','),longitude:lons.join(','),current:'temperature_2m,wind_speed_10m,wind_direction_10m'}),{},20000);
@@ -1016,7 +1020,7 @@ const M={
   startParticles(){
     this.stopParticles();if(!this.cfg.wind||!this.field)return;
     const c=this.wc,g=c.getContext('2d'),dpr=this.dpr;const s=this.map.getSize();
-    const N=Math.round(clamp(s.x*s.y/450,600,3500));const P=[];
+    const N=Math.round(clamp(s.x*s.y/450,500,matchMedia('(pointer:coarse)').matches?1400:3000));const P=[];
     const rnd=()=>({x:Math.random()*s.x,y:Math.random()*s.y,a:Math.random()*90|0});
     for(let i=0;i<N;i++)P.push(rnd());
     const buckets=[[0,'rgba(120,200,255,.55)'],[12,'rgba(61,242,255,.75)'],[25,'rgba(77,255,176,.85)'],[40,'rgba(255,225,77,.9)'],[60,'rgba(255,154,61,.95)'],[80,'rgba(255,77,109,1)']];
@@ -1103,7 +1107,7 @@ function setView(v){
     if(typeof L==='undefined'){toast('Map library failed to load');return}
     if(!M.map)M.init();else{M.map.invalidateSize();M.onMove()}
     setTimeout(()=>M.map&&M.map.invalidateSize(),60);
-  }else if(M.map){M.stop();}
+  }else if(M.map){M.stop();cancelAnimationFrame(M.raf);M.raf=null}
   if(v==='out')renderChart();
   if(v!=='radar')window.scrollTo(0,0);
 }

@@ -22,7 +22,7 @@
   --tx:#e6f1ff; --mute:#7f93ab; --dim:#4d5d72;
   --cy:#3df2ff; --cy2:#1ab8d6; --am:#ffb547; --rd:#ff4d6d; --gn:#4dffb0; --vi:#a98bff;
   --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px);
-  --hdr:64px; --nav:64px;
+  --hdrIn:58px; --hdr:calc(env(safe-area-inset-top,0px) + var(--hdrIn)); --nav:64px;
   --f-hud:'Orbitron',system-ui,sans-serif; --f-mono:'Share Tech Mono',ui-monospace,monospace; --f-body:'Exo 2',system-ui,sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -40,7 +40,7 @@ body[data-sky^=night] .sky{background:radial-gradient(120% 70% at 50% -10%,#101c
 .grain{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;background-image:radial-gradient(rgba(255,255,255,.5) .6px,transparent .7px);background-size:3px 3px;mask-image:linear-gradient(#000,transparent 60%);-webkit-mask-image:linear-gradient(#000,transparent 60%);opacity:.06}
 
 /* header */
-header{position:fixed;top:0;left:0;right:0;z-index:1000;padding:calc(var(--sat) + 10px) 14px 10px;display:flex;align-items:center;gap:10px;background:linear-gradient(rgba(4,6,11,.92),rgba(4,6,11,.75));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+header{position:fixed;top:0;left:0;right:0;z-index:1000;height:var(--hdr);padding:env(safe-area-inset-top,0px) max(14px,env(safe-area-inset-right,0px)) 0 max(14px,env(safe-area-inset-left,0px));display:flex;align-items:center;gap:10px;background:linear-gradient(rgba(4,6,11,.92),rgba(4,6,11,.75));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 .brand{font-family:var(--f-hud);font-size:10px;letter-spacing:.28em;color:var(--cy);line-height:1.15;white-space:nowrap}
 .brand b{display:block;color:var(--tx);font-weight:700;font-size:12px;letter-spacing:.2em}
 .locbtn{flex:1;min-width:0;display:flex;align-items:center;gap:8px;justify-content:center;padding:8px 12px;border:1px solid var(--line2);border-radius:999px;background:rgba(61,242,255,.05)}
@@ -527,7 +527,7 @@ function renderHero(){
     <div>
       <div class="temp">${Math.round(cT(c.temperature_2m))}<sup>°${S.u.t}</sup></div>
       <div class="cond">${WMO[c.weather_code]||'—'}</div>
-      <div class="meta"><span>${flbl} <b>${fT(feels)}</b></span> &nbsp;·&nbsp; <span>H <b>${fT(dl.temperature_2m_max[di])}</b> L <b>${fT(dl.temperature_2m_min[di])}</b></span><br>
+      <div class="meta"><span>${flbl} <b>${fT(feels)}</b></span> &nbsp;&nbsp; <span>H <b>${fT(dl.temperature_2m_max[di])}</b> L <b>${fT(dl.temperature_2m_min[di])}</b></span><br>
       <span>Wind <b>${card(c.wind_direction_10m)} ${fW(c.wind_speed_10m)}</b> ${c.wind_gusts_10m>c.wind_speed_10m+8?'gust <b>'+fW(c.wind_gusts_10m)+'</b> ':''}${wU()}</span></div>
     </div>
     <div class="ico">${icon(c.weather_code,c.is_day)}</div>
@@ -1132,8 +1132,8 @@ $('#opac').oninput=e=>{M.cfg.opacity=+e.target.value;M.save();M.show(M.i)};
 
 // sizing
 function measure(){
-  const h=$('#hdr').getBoundingClientRect().height;document.documentElement.style.setProperty('--hdr',h+'px');
-  const n=$('#nav').getBoundingClientRect().height;document.documentElement.style.setProperty('--nav',n+'px');
+  // header height is pure CSS (safe-area + fixed bar) so it can't go stale; only the nav is measured
+  const n=$('#nav').getBoundingClientRect().height;if(n)document.documentElement.style.setProperty('--nav',n+'px');
   if(M.map)M.map.invalidateSize();
 }
 window.addEventListener('resize',()=>{measure();if(S.chart)S.chart.resize()});
@@ -1143,6 +1143,9 @@ setInterval(()=>{if(!document.hidden)loadAll()},10*60000);
 // boot
 measure();
 loadAll();
+if(window.ResizeObserver)new ResizeObserver(()=>{if(M.map)M.map.invalidateSize()}).observe($('#hdr'));
+['load','pageshow','orientationchange'].forEach(e=>window.addEventListener(e,()=>setTimeout(measure,50)));
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(measure);
 if(!store.get('loc',null)&&navigator.permissions&&navigator.permissions.query){navigator.permissions.query({name:'geolocation'}).then(p=>{if(p.state==='granted')gps()}).catch(()=>{})}
 </script>
 </body>

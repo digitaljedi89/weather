@@ -133,29 +133,21 @@ main{padding:calc(var(--hdr) + 12px) 14px calc(var(--nav) + var(--sab) + 30px);m
 .chip.on{color:var(--bg);background:var(--cy);border-color:var(--cy)}
 .chartbox{position:relative;height:250px;margin-top:12px}
 .daily{display:flex;flex-direction:column}
-.drow{display:grid;grid-template-columns:62px 34px 46px 1fr 40px;align-items:center;gap:8px;padding:10px 2px;border-top:1px solid var(--line);text-align:left;width:100%}
+.drow{display:grid;grid-template-columns:58px 1fr 1fr 44px;align-items:center;gap:8px;padding:10px 2px;border-top:1px solid var(--line);text-align:left;width:100%}
 .dhead+.drow{border-top:0}
 .drow .d{font-family:var(--f-hud);font-size:12px;letter-spacing:.06em}
 .drow .d small{display:block;font-family:var(--f-mono);font-size:10px;color:var(--dim);letter-spacing:0;margin-top:2px}
-.drow svg{width:34px;height:34px}
+.dn{display:flex;align-items:center;gap:6px;min-width:0;border-radius:12px;padding:5px 6px}
+.dn.day{background:linear-gradient(90deg,rgba(255,209,102,.07),transparent)}
+.dn.night{background:linear-gradient(90deg,rgba(169,139,255,.08),transparent)}
+.dn svg{width:34px;height:34px;flex:none}
+.dn .tv{font-family:var(--f-hud);font-size:17px;line-height:1}
+.dn.night .tv{color:#c9c0ff}
+.dn small{display:block;font-family:var(--f-mono);font-size:9.5px;color:var(--mute);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.04em}
 .drow .pp{font-family:var(--f-mono);font-size:11px;color:var(--cy);text-align:center;line-height:1.2}
 .drow .pp small{display:block;color:var(--mute);font-size:10px}
-.drow .lo,.drow .hi{font-family:var(--f-hud);font-size:14px}
-.drow .lo{color:var(--mute);text-align:right}
-.rangebar{display:flex;align-items:center;gap:8px}
-.rangebar .lo{width:38px;flex:none}
-.rangebar .bar{flex:1;height:10px;border-radius:9px;background:rgba(255,255,255,.05);position:relative}
-.rangebar .bar i{position:absolute;top:0;bottom:0;border-radius:9px;box-shadow:0 0 12px rgba(61,242,255,.15)}
-.rangebar .bar .zero{position:absolute;top:-7px;bottom:-7px;width:0;border-left:1px dashed rgba(255,255,255,.35)}
-.rangebar .bar .nowdot{position:absolute;top:50%;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--bg);transform:translate(-50%,-50%);box-shadow:0 0 10px #fff}
-.dhead{display:grid;grid-template-columns:62px 34px 46px 1fr 40px;gap:8px;padding:2px 2px 8px;font-family:var(--f-mono);font-size:10px;color:var(--dim);letter-spacing:.08em}
-.dhead .sc{display:flex;gap:8px}.dhead .sc>span{width:38px;flex:none}
-.dhead .tk{flex:1;position:relative;height:14px}
-.dhead .tk span{position:absolute;transform:translateX(-50%);white-space:nowrap}
-.dhead .tk span.z{color:var(--cy)}
-.dkey{font-family:var(--f-mono);font-size:10.5px;color:var(--mute);margin:6px 0 2px;line-height:1.5}
-.dkey i{display:inline-block;width:10px;border-left:1px dashed rgba(255,255,255,.5);height:10px;vertical-align:-1px;margin:0 2px 0 6px}
-.dkey em{font-style:normal;display:inline-block;width:9px;height:9px;border-radius:50%;background:#fff;vertical-align:-1px;margin:0 3px 0 6px}
+.dhead{display:grid;grid-template-columns:58px 1fr 1fr 44px;gap:8px;padding:2px 2px 6px;font-family:var(--f-mono);font-size:10px;color:var(--dim);letter-spacing:.12em}
+.dhead span:last-child{text-align:center}
 .ddet{display:none;grid-column:1/-1;font-family:var(--f-mono);font-size:11.5px;color:var(--mute);grid-template-columns:repeat(3,1fr);gap:8px;padding:8px 0 4px}
 .ddet b{display:block;color:var(--tx);font-weight:400;font-size:13px;margin-top:2px}
 .drow.open .ddet{display:grid}
@@ -249,12 +241,13 @@ input[type=range].op{width:100%;accent-color:var(--cy)}
 @media (prefers-reduced-motion:reduce){.ic-sun,.ic-drop,.ic-flake,.ic-bolt,.ic-cloud{animation:none}}
 
 @media (min-width:760px){
-  .dhead{grid-template-columns:90px 40px 60px 1fr 46px}
+  .dhead{grid-template-columns:90px 1fr 1fr 60px}
   .tiles{grid-template-columns:repeat(3,1fr)}
   .nowgrid{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;align-items:start}
   .nowgrid .sec:first-child{margin-top:0}
   .nowgrid>div{min-width:0}
-  .drow{grid-template-columns:90px 40px 60px 1fr 46px}
+  .drow{grid-template-columns:90px 1fr 1fr 60px}
+  .dn svg{width:40px;height:40px}.dn .tv{font-size:20px}
 }
 @media (min-width:1100px){.tiles{grid-template-columns:repeat(4,1fr)}.outgrid{display:grid;grid-template-columns:1.3fr 1fr;gap:14px;align-items:start}.outgrid .sec{margin-top:0}.chartbox{height:340px}}
 @media (max-width:759px){.leaflet-control-zoom{display:none}}
@@ -713,33 +706,38 @@ function renderTiles(){
 /* ====================== RENDER: OUTLOOK ====================== */
 function tcolor(c){const stops=[[-40,'#c7b8ff'],[-25,'#7a8cff'],[-10,'#3db9ff'],[0,'#3df2ff'],[10,'#4dffb0'],[20,'#ffe14d'],[30,'#ff9a3d'],[40,'#ff4d6d']];
   if(c<=stops[0][0])return stops[0][1];for(let i=1;i<stops.length;i++)if(c<=stops[i][0])return stops[i-1][1];return stops[stops.length-1][1]}
-function gradFor(a,b){const n=6,st=[];for(let k=0;k<=n;k++){const t=a+(b-a)*k/n;st.push(tempRGB(t,1)+' '+(k/n*100).toFixed(0)+'%')}return'linear-gradient(90deg,'+st.join(',')+')'}
+/* day high = warmest hour 06:00–18:00; night low = coldest hour 18:00 → 06:00 next morning */
+function dayNight(date){
+  const h=S.d.hourly,T=h.time;let hi=null,lo=null,dc=-1,nc=-1,hiI=-1,loI=-1;
+  const next=new Date(Date.parse(date+'T12:00Z')+86400000).toISOString().slice(0,10);
+  for(let i=0;i<T.length;i++){
+    const d=T[i].slice(0,10),hr=+T[i].slice(11,13),t=h.temperature_2m[i];if(t==null)continue;
+    const isDay=d===date&&hr>=6&&hr<18, isNight=(d===date&&hr>=18)||(d===next&&hr<6);
+    if(isDay){if(hi==null||t>hi){hi=t;hiI=i}dc=Math.max(dc,h.weather_code[i])}
+    if(isNight){if(lo==null||t<lo){lo=t;loI=i}nc=Math.max(nc,h.weather_code[i])}
+  }
+  const nightHrs=T.filter(t=>(t.slice(0,10)===date&&+t.slice(11,13)>=18)||(t.slice(0,10)===next&&+t.slice(11,13)<6)).length;
+  return{hi,lo:nightHrs>=10?lo:null,dc,nc,hiT:hiI>=0?T[hiI]:null,loT:loI>=0?T[loI]:null};
+}
 function renderDaily(){
   const dl=S.d.daily,{di}=idx();
   const days=dl.time.slice(di).map((_,k)=>k+di);
-  const cur=S.d.current.temperature_2m;
-  const lo=Math.min(cur,...days.map(i=>dl.temperature_2m_min[i])),hi=Math.max(cur,...days.map(i=>dl.temperature_2m_max[i]));
-  const pad=1,L0=lo-pad,span=Math.max(1,hi+pad-L0);
-  const pos=t=>clamp((t-L0)/span*100,0,100);
-  // scale ticks in display units
-  const dl0=cT(L0),dl1=cT(L0+span),dspan=dl1-dl0;const step=dspan>40?20:dspan>16?10:5;
-  let ticks='';for(let v=Math.ceil(dl0/step)*step;v<=dl1;v+=step){const c=S.u.t==='F'?(v-32)*5/9:v;const isZ=(S.u.t==='F'?v===32:v===0);ticks+=`<span class="${isZ?'z':''}" style="left:${pos(c)}%">${v}°</span>`}
-  if(lo<0&&hi>0&&step>5&&S.u.t==='F'&&!ticks.includes('>32°'))ticks+=`<span class="z" style="left:${pos(0)}%">32°</span>`;
-  const zero=lo<0&&hi>0?pos(0):null;
-  const head=`<div class="dkey">Bar = each day's low → high on one shared scale. Colour = temperature.${zero!=null?'<i></i>freezing':''}<em></em>now</div>
-    <div class="dhead"><span></span><span></span><span>POP</span><div class="sc"><span>LOW</span><div class="tk">${ticks}</div></div><span>HIGH</span></div>`;
-  $('#daily').innerHTML=head+days.map((i,k)=>{
-    const a=dl.temperature_2m_min[i],b=dl.temperature_2m_max[i];
-    const l=pos(a),w=Math.max(3,pos(b)-l);
+  const nowHr=+S.d.current.time.slice(11,13);
+  $('#daily').innerHTML=`<div class="dhead"><span></span><span>☀ DAY HIGH</span><span>☾ NIGHT LOW</span><span>POP</span></div>`+days.map((i,k)=>{
+    const date=dl.time[i],x=dayNight(date);
+    const hi=x.hi??dl.temperature_2m_max[i], lo=x.lo??dl.temperature_2m_min[i];
+    const dcode=x.dc>=0?x.dc:dl.weather_code[i], ncode=x.nc>=0?x.nc:dl.weather_code[i];
     const pp=dl.precipitation_probability_max[i],ps=dl.precipitation_sum[i],sn=dl.snowfall_sum[i];
+    const dayLbl=k===0?(nowHr>=18?'TONIGHT':'TODAY'):dowOf(date).toUpperCase();
+    const dayPast=k===0&&nowHr>=18;
     return `<button class="drow">
-      <div class="d">${k===0?'TODAY':dowOf(dl.time[i]).toUpperCase()}<small>${mdOf(dl.time[i])}</small></div>
-      ${icon(dl.weather_code[i],true)}
-      <div class="pp">${pp!=null&&pp>=10?pp+'%':''}<small>${sn>=0.5?fCM(sn):ps>=0.5?fMM(ps):''}</small></div>
-      <div class="rangebar"><span class="lo">${fT(a)}</span><div class="bar">${zero!=null?`<b class="zero" style="left:${zero}%"></b>`:''}<i style="left:${l}%;width:${w}%;background:${gradFor(a,b)}"></i>${k===0?`<b class="nowdot" style="left:${pos(cur)}%" title="Now ${fT(cur)}"></b>`:''}</div></div>
-      <span class="hi">${fT(b)}</span>
+      <div class="d">${dayLbl}<small>${mdOf(date)}</small></div>
+      <div class="dn day" style="${dayPast?'opacity:.35':''}">${icon(dcode,true)}<div><div class="tv">${fT(hi)}</div><small>${(WMO[dcode]||'').toUpperCase()}</small></div></div>
+      <div class="dn night">${icon(ncode,false)}<div><div class="tv">${fT(lo)}</div><small>${(WMO[ncode]||'').toUpperCase()}</small></div></div>
+      <div class="pp">${pp!=null&&pp>=10?pp+'%':'—'}<small>${sn>=0.5?fCM(sn):ps>=0.5?fMM(ps):''}</small></div>
       <div class="ddet">
-        <div>CONDITION<b>${WMO[dl.weather_code[i]]||'—'}</b></div>
+        <div>HIGH AT<b>${x.hiT?hh(x.hiT):'—'}</b></div>
+        <div>LOW AT<b>${x.loT&&x.lo!=null?dowOf(x.loT)+' '+hh(x.loT):'—'}</b></div>
         <div>FEELS<b>${fT(dl.apparent_temperature_min[i])} / ${fT(dl.apparent_temperature_max[i])}</b></div>
         <div>WIND<b>${card(dl.wind_direction_10m_dominant[i])} ${fW(dl.wind_speed_10m_max[i])} · G${fW(dl.wind_gusts_10m_max[i])}</b></div>
         <div>PRECIP<b>${fMM(ps||0)}${dl.precipitation_hours[i]?' · '+Math.round(dl.precipitation_hours[i])+' h':''}</b></div>
@@ -747,8 +745,7 @@ function renderDaily(){
         <div>UV MAX<b>${(dl.uv_index_max[i]??0).toFixed(1)}</b></div>
         <div>SUNRISE<b>${hh(dl.sunrise[i])}</b></div>
         <div>SUNSET<b>${hh(dl.sunset[i])}</b></div>
-        <div>DAYLIGHT<b>${dur(dl.daylight_duration[i])}</b></div>
-      </div></button>`}).join('');
+      </div></button>`}).join('')+`<div class="sub" style="margin-top:10px;font-size:11.5px">Day = 6 AM–6 PM · Night = 6 PM–6 AM next morning. Tap a day for details.</div>`;
   $$('#daily .drow').forEach(b=>b.onclick=()=>b.classList.toggle('open'));
 }
 

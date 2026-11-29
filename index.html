@@ -166,6 +166,7 @@ main{padding:calc(var(--hdr) + 12px) 14px calc(var(--nav) + var(--sab) + 30px);m
 .fab.on{background:rgba(61,242,255,.2)}
 .timeline{position:absolute;z-index:900;left:12px;right:12px;bottom:calc(var(--nav) + var(--sab) + 22px);background:rgba(8,12,20,.9);border:1px solid var(--line2);border-radius:18px;padding:10px 12px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);max-width:720px;margin:0 auto}
 .tl-top{display:flex;align-items:center;gap:10px}
+.tl-mode{margin-bottom:9px}.tl-mode button{padding:7px 6px;font-size:10.5px;letter-spacing:.1em;white-space:nowrap}
 .play{width:42px;height:42px;border-radius:50%;background:var(--cy);color:var(--bg);display:grid;place-items:center;flex:none}
 .tl-time{font-family:var(--f-hud);font-size:16px;letter-spacing:.06em}
 .tl-rel{font-family:var(--f-mono);font-size:11px;color:var(--mute)}
@@ -315,6 +316,7 @@ input[type=range].op{width:100%;accent-color:var(--cy)}
     <button class="fab" id="gpsBtn2" aria-label="Use my location"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3 3 10.5l7.5 3L13.5 21z"/></svg></button>
   </div>
   <div class="timeline" id="timeline">
+    <div class="seg tl-mode" id="modeSeg"><button data-m="radar">LIVE RADAR</button><button data-m="cloudfc">CLOUD FORECAST</button></div>
     <div class="tl-top">
       <button class="play" id="playBtn" aria-label="Play"><svg id="playIco" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg></button>
       <div><div class="tl-time" id="tlTime">--:--</div><div class="tl-rel" id="tlRel">—</div></div>
@@ -810,6 +812,7 @@ const M={
     map.on('moveend',()=>{this.onMove()});
     map.on('zoomstart movestart',()=>{this.hideCanvas();if(this.playing)this.stop();cancelAnimationFrame(this.raf);this.raf=null});
     this.applyOverlays();
+    $$('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.m===this.mode));
     this.loadRadar();
     setInterval(()=>{if(S.view==='radar'&&!this.playing)this.loadRadar(true)},5*60000);
   },
@@ -848,15 +851,56 @@ const M={
   },
   iso:t=>new Date(t).toISOString().replace('.000',''),
 
-  clearFrames(){this.frames.forEach(f=>this.map.removeLayer(f.layer));this.frames=[]},
-  // memory guard: only the visible frame stays attached unless the loop is playing
-  trim(){this.frames.forEach((f,j)=>{if(j!==this.i&&this.map.hasLayer(f.layer))this.map.removeLayer(f.layer)})},
+  mode:'radar',
+  lays:f=>[f.layer,f.sat].filter(Boolean),
+  clearFrames(){const seen=new Set();this.frames.forEach(f=>this.lays(f).forEach(l=>{if(!seen.has(l)){seen.add(l);this.map.removeLayer(l)}}));this.frames=[]},
+  // memory guard: only the visible frame (plus the next two while playing) stays attached
+  trim(){
+    const n=this.frames.length,keep=new Set();if(!n)return;
+    const idxs=this.playing?[this.i,(this.i+1)%n,(this.i+2)%n]:[this.i];
+    idxs.forEach(k=>this.lays(this.frames[k]).forEach(l=>keep.add(l)));
+    this.frames.forEach(f=>this.lays(f).forEach(l=>{if(!keep.has(l)&&this.map.hasLayer(l))this.map.removeLayer(l)}));
+    keep.forEach(l=>{if(!this.map.hasLayer(l)){l.setOpacity(0);l.addTo(this.map)}});
+  },
+  sunElev(lat,lon,t){
+    const r=Math.PI/180,d=t/86400000+2440587.5-2451545.0;
+    const g=(357.529+0.98560028*d)*r,q=280.459+0.98564736*d;
+    const Ls=(q+1.915*Math.sin(g)+0.020*Math.sin(2*g))*r,e=(23.439-0.00000036*d)*r;
+    const ra=Math.atan2(Math.cos(e)*Math.sin(Ls),Math.cos(Ls)),dec=Math.asin(Math.sin(e)*Math.sin(Ls));
+    const gmst=((18.697374558+24.06570982441908*d)%24+24)%24;
+    const H=(gmst*15+lon)*r-ra;
+    return Math.asin(Math.sin(lat*r)*Math.sin(dec)+Math.cos(lat*r)*Math.cos(dec)*Math.cos(H))/r;
+  },
+  // attach a matching satellite image to every radar frame; day/night picked per frame from the sun's height
+  async addSat(frames){
+    const c=this.map.getCenter(),west=c.lng<-118,sat=west?'GOES-West':'GOES-East';
+    const L1=sat+'_1km_NaturalColor',L2=sat+'_2km_NightIR';
+    const [dT,nT]=await Promise.all([this.capsTimes(L1).then(x=>x.times).catch(()=>[]),this.capsTimes(L2).then(x=>x.times).catch(()=>[])]);
+    const cache={};
+    frames.forEach(f=>{
+      const day=this.sunElev(c.lat,c.lng,f.t)>4;
+      let lyr=day?L1:L2,ts=day?dT:nT;if(!ts.length){lyr=day?L2:L1;ts=day?nT:dT}
+      let pick=null;for(const t of ts)if(t<=f.t+60000)pick=t;if(pick==null&&ts.length)pick=ts[ts.length-1];
+      const key=lyr+'|'+(pick||'def');
+      if(!cache[key])cache[key]=this.wms(lyr,Object.assign({},this.FRAME,{pane:'cloudPane'},pick?{TIME:this.iso(pick)}:{}));
+      f.sat=cache[key];f.satDay=day;
+    });
+  },
+  async loadCloudFc(){
+    const {times}=await this.capsTimes('HRDPS.CONTINENTAL_NT');
+    const now=Date.now();
+    let ts=times.filter(t=>t>=now-60*60000);if(!ts.length)ts=times.slice(-48);
+    return ts.slice(0,49).map(t=>({t,fut:t>now+30*60000,fc:true,layer:this.wms('HRDPS.CONTINENTAL_NT',Object.assign({},this.FRAME,{pane:'cloudPane',STYLES:'CLOUD',TIME:this.iso(t)}))}));
+  },
   async loadRadar(silent){
     if(!silent)$('#mapLoading').style.display='block';
     this.stop();
     let frames=[];
     try{
-      if(this.cfg.source==='rv'){
+      if(this.mode==='cloudfc'){
+        frames=await this.loadCloudFc();
+        $('#tlSrc').innerHTML='ECCC HRDPS MODEL<br>CLOUD COVER · 2.5 KM';
+      }else if(this.cfg.source==='rv'){
         const j=await getJSON('https://api.rainviewer.com/public/weather-maps.json');
         frames=(j.radar.past||[]).slice(-10).map(f=>({t:f.time*1000,fut:false,layer:L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,Object.assign({maxNativeZoom:7,maxZoom:18,attribution:'RainViewer'},this.FRAME))}));
         (j.radar.nowcast||[]).forEach(f=>frames.push({t:f.time*1000,fut:true,layer:L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,Object.assign({maxNativeZoom:7,maxZoom:18},this.FRAME))}));
@@ -875,38 +919,50 @@ const M={
         }
         $('#tlSrc').innerHTML='ECCC GEOMET<br>'+P.name.toUpperCase()+' · 1 KM';
       }
+      if(this.mode==='radar'&&this.cfg.clouds&&frames.length){try{await this.addSat(frames)}catch(e){}}
     }catch(e){
       $('#mapLoading').style.display='none';
+      if(this.mode==='cloudfc'){toast('Cloud forecast unavailable');this.setMode('radar');return}
       if(this.cfg.source==='eccc'){toast('Canadian radar unavailable — switching to global radar');this.cfg.source='rv';this.save();return this.loadRadar(silent)}
       toast('Radar unavailable');return;
     }
+    const prevT=this.frames[this.i]&&this.frames[this.i].t;
     const keepLatest=!this.frames.length||this.i>=this.frames.length-1||this.frames[this.i]&&!this.frames[this.i].fut;
+    const modeChanged=this.frames.length&&!!this.frames[0].fc!==(this.mode==='cloudfc');
     this.clearFrames();
-    if(!frames.length){$('#mapLoading').style.display='none';toast('No radar frames available');return}
+    if(!frames.length){$('#mapLoading').style.display='none';toast('No frames available');return}
     this.frames=frames;
-    const lp=frames.map(f=>f.fut).lastIndexOf(false);
-    this.i=keepLatest?Math.max(0,lp):Math.min(this.i,frames.length-1);
+    if(this.mode==='cloudfc'){const now=Date.now();let k=frames.findIndex(f=>f.t>=now-30*60000);this.i=modeChanged||prevT==null?Math.max(0,k):Math.max(0,frames.findIndex(f=>f.t>=prevT))}
+    else{const lp=frames.map(f=>f.fut).lastIndexOf(false);this.i=keepLatest||modeChanged?Math.max(0,lp):Math.min(this.i,frames.length-1)}
     $('#scrub').max=frames.length-1;
     $('#trk').innerHTML=frames.map(f=>`<i class="${f.fut?'fut':''}"></i>`).join('');
     this.show(this.i);
-    frames[this.i].layer.once('load',()=>$('#mapLoading').style.display='none');setTimeout(()=>$('#mapLoading').style.display='none',8000);
+    this.frames[this.i].layer.once('load',()=>$('#mapLoading').style.display='none');setTimeout(()=>$('#mapLoading').style.display='none',8000);
     this.legend();
-    if(this.cfg.lightning||this.cfg.clouds||this.cfg.alerts)this.applyOverlays(true);
+    if(this.cfg.lightning||this.cfg.alerts)this.applyOverlays(true);
+  },
+  setMode(m){
+    this.mode=m;$$('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+    this.loadRadar();
   },
   show(i){
-    this.i=i;const cur=this.frames[i];if(cur&&!this.map.hasLayer(cur.layer))cur.layer.addTo(this.map);
-    this.frames.forEach((f,j)=>f.layer.setOpacity(j===i?this.cfg.opacity:0));
-    if(!this.playing)this.trim();
-    const f=this.frames[i];if(!f)return;
+    this.i=i;const cur=this.frames[i];if(!cur)return;
+    this.trim();
+    const all=new Set();this.frames.forEach(f=>this.lays(f).forEach(l=>all.add(l)));
+    all.forEach(l=>{if(this.map.hasLayer(l))l.setOpacity(0)});
+    cur.layer.setOpacity(cur.fc?.85:this.cfg.opacity);
+    if(cur.sat)cur.sat.setOpacity(cur.satDay?.8:.7);
     $('#scrub').value=i;
     $$('#trk i').forEach((el,j)=>el.classList.toggle('on',j===i));
-    $('#tlTime').textContent=epochClock(f.t);
-    const rel=Math.round((f.t-Date.now())/60000);
+    const f=cur;
+    const sameDay=new Date(f.t).toDateString()===new Date().toDateString();
+    $('#tlTime').textContent=(sameDay?'':new Date(f.t).toLocaleDateString([], {weekday:'short'}).toUpperCase()+' ')+epochClock(f.t);
     const r=$('#tlRel');r.classList.toggle('fut',f.fut);
-    r.textContent=f.fut?`FORECAST +${Math.max(0,rel)} MIN`:rel>-8?'LATEST':`${-rel} MIN AGO`;
+    if(f.fc){const h=Math.round((f.t-Date.now())/3600000);r.textContent=h<=0?'NOW · MODEL':'FORECAST +'+h+' H'}
+    else{const rel=Math.round((f.t-Date.now())/60000);r.textContent=(f.fut?`FORECAST +${Math.max(0,rel)} MIN`:rel>-8?'LATEST':`${-rel} MIN AGO`)+(f.sat?(f.satDay?' · SAT VIS':' · SAT IR'):'')}
   },
-  play(){if(this.playing)return this.stop();this.playing=true;this.frames.forEach(f=>{if(!this.map.hasLayer(f.layer))f.layer.addTo(this.map)});$('#playIco').innerHTML='<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>';
-    const tick=()=>{if(!this.playing)return;const n=(this.i+1)%this.frames.length;this.show(n);this.timer=setTimeout(tick,n===this.frames.length-1?1600:this.frames[n].fut?700:520)};tick()},
+  play(){if(this.playing)return this.stop();if(!this.frames.length)return;this.playing=true;$('#playIco').innerHTML='<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>';
+    const tick=()=>{if(!this.playing)return;const n=(this.i+1)%this.frames.length;this.show(n);const f=this.frames[n];this.timer=setTimeout(tick,n===this.frames.length-1?1600:f.fc?650:f.fut?700:560)};tick()},
   stop(){const was=this.playing;this.playing=false;clearTimeout(this.timer);if(was&&this.map)this.trim();const p=$('#playIco');if(p)p.innerHTML='<path d="M7 4v16l13-8z"/>'},
 
   applyOverlays(refresh){
@@ -914,11 +970,6 @@ const M={
     const set=(key,on,make)=>{if(o[key]&&(refresh||!on)){map.removeLayer(o[key]);o[key]=null}if(on&&!o[key]){o[key]=make();o[key].addTo(map)}};
     set('ltg',c.lightning,()=>this.wms('Lightning_2.5km_Density',{pane:'ltgPane',opacity:.95}));
     set('alerts',c.alerts,()=>this.wms('Current-Alerts',{pane:'alertPane',opacity:.45}));
-    set('clouds',c.clouds,()=>{
-      const lon=this.map.getCenter().lng;const west=lon<-118;const day=S.d?S.d.current.is_day:1;
-      const lyr=day?(west?'GOES-West_1km_NaturalColor':'GOES-East_1km_NaturalColor'):(west?'GOES-West_2km_NightIR':'GOES-East_2km_NightIR');
-      return this.wms(lyr,{pane:'cloudPane',opacity:.75});
-    });
     if(c.wind||c.temp)this.ensureGrid();else this.stopParticles();
     this.drawTemp();
     if(!c.wind)this.stopParticles();
@@ -926,9 +977,12 @@ const M={
   },
   legend(){
     const c=this.cfg;const L=[];
-    if(c.source==='rv')L.push(`<div class="lg">RADAR · dBZ<div class="sw">${['#88ddee','#0099cc','#0077aa','#005588','#ffee00','#ffaa00','#ff4400','#c10000','#ffaaff'].map(x=>`<span style="background:${x}"></span>`).join('')}</div><div class="sl"><span>LIGHT</span><span>HEAVY</span></div></div>`);
+    if(this.mode==='cloudfc'){}
+    else if(c.source==='rv')L.push(`<div class="lg">RADAR · dBZ<div class="sw">${['#88ddee','#0099cc','#0077aa','#005588','#ffee00','#ffaa00','#ff4400','#c10000','#ffaaff'].map(x=>`<span style="background:${x}"></span>`).join('')}</div><div class="sl"><span>LIGHT</span><span>HEAVY</span></div></div>`);
     else if(c.product==='type')L.push(`<div class="lg">PRECIP TYPE<div class="tags"><span style="--c:#7dff7d">Rain</span><span style="--c:#6fdcf0">Snow</span><span style="--c:#e3a6f0">Mixed/ice</span></div><div class="sl" style="margin-top:4px"><span>Forecast frames: dBZ</span></div></div>`);
     else L.push(`<div class="lg">${c.product==='rain'?'RAIN mm/h':'SNOW cm/h'}<div><img alt="legend" style="max-width:100%;max-height:120px;margin-top:5px;border-radius:4px;background:#fff" src="${GEOMET}?version=1.3.0&service=WMS&request=GetLegendGraphic&sld_version=1.1.0&layer=${this.PRODUCTS[c.product].layer}&format=image/png"></div></div>`);
+    if(this.mode==='cloudfc')L.unshift(`<div class="lg">CLOUD COVER FORECAST<div class="sw">${['#1a1f28','#4a525e','#8c949e','#c9ced4','#ffffff'].map(x=>`<span style="background:${x}"></span>`).join('')}</div><div class="sl"><span>CLEAR</span><span>OVERCAST</span></div></div>`);
+    else if(c.clouds)L.push(`<div class="lg">☁ SATELLITE · visible by day, infrared at night</div>`);
     if(c.lightning)L.push(`<div class="lg">⚡ LIGHTNING DENSITY · last 10 min</div>`);
     if(c.temp)L.push(`<div class="lg">TEMPERATURE<div class="sw">${[-30,-20,-10,0,10,20,30].map(t=>`<span style="background:${tempRGB(t,1)}"></span>`).join('')}</div><div class="sl"><span>${fT(-30)}</span><span>${fT(0)}</span><span>${fT(30)}</span></div></div>`);
     if(c.wind)L.push(`<div class="lg">WIND<div class="sw">${[5,15,30,50,70].map(s=>`<span style="background:${windColor(s)}"></span>`).join('')}</div><div class="sl"><span>calm</span><span>${fW(70)}+ ${wU()}</span></div></div>`);
@@ -1115,10 +1169,11 @@ $$('nav button').forEach(b=>b.onclick=()=>setView(b.dataset.v));
 
 // radar controls
 $('#playBtn').onclick=()=>M.play();
+$$('#modeSeg button').forEach(b=>b.onclick=()=>{if(M.mode!==b.dataset.m)M.setMode(b.dataset.m)});
 $('#scrub').oninput=e=>{M.stop();M.show(+e.target.value)};
 $('#centerBtn').onclick=()=>M.center();
 $('#layersBtn').onclick=()=>{renderLayerSheet();openSheet('#laySheet')};
-const TOGS=[['nowcast','Radar forecast','+60 min extrapolation (N. America)'],['lightning','Lightning','Strike density, last 10 min (Canada)'],['clouds','Satellite clouds','GOES natural colour by day, IR at night'],['wind','Wind flow','Animated wind particles'],['temp','Temperature','Surface temperature map'],['alerts','Alerts','Active ECCC warnings & watches']];
+const TOGS=[['nowcast','Radar forecast','+60 min extrapolation (N. America)'],['lightning','Lightning','Strike density, last 10 min (Canada)'],['clouds','Satellite clouds','Animated with the radar loop · auto day/night'],['wind','Wind flow','Animated wind particles'],['temp','Temperature','Surface temperature map'],['alerts','Alerts','Active ECCC warnings & watches']];
 function renderLayerSheet(){
   const c=M.cfg;
   $$('#srcSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===c.source));
@@ -1127,7 +1182,7 @@ function renderLayerSheet(){
   $$('#baseSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===c.base));
   $('#opac').value=c.opacity;
   $('#togs').innerHTML=TOGS.map(([k,n,d])=>`<button class="tog ${c[k]?'on':''}" data-k="${k}"><div class="nm"><b>${n}</b><small>${d}</small></div><div class="sw-t"></div></button>`).join('');
-  $$('#togs .tog').forEach(b=>b.onclick=()=>{const k=b.dataset.k;c[k]=!c[k];M.save();b.classList.toggle('on',c[k]);if(k==='nowcast')M.loadRadar();else M.applyOverlays()});
+  $$('#togs .tog').forEach(b=>b.onclick=()=>{const k=b.dataset.k;c[k]=!c[k];M.save();b.classList.toggle('on',c[k]);if(k==='nowcast'||k==='clouds')M.loadRadar();else M.applyOverlays()});
 }
 $$('#srcSeg button').forEach(b=>b.onclick=()=>{M.cfg.source=b.dataset.v;M.save();renderLayerSheet();M.loadRadar()});
 $$('#prodSeg button').forEach(b=>b.onclick=()=>{if(M.cfg.source!=='eccc')return;M.cfg.product=b.dataset.v;M.save();renderLayerSheet();M.loadRadar()});
